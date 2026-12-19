@@ -1,0 +1,11 @@
+CLOUDPLAY X source code
+Version: 0.9.17 Preview + import-destination fix (not yet in an installer)
+Snapshot: 2026-10-22 19:22 (git branch part2-terabox-permanent, base commit 375999d plus uncommitted work)
+Files: 256
+
+Start with README.md ("Build from source") and ARCHITECTURE.md.
+The drive engine (patched rclone v1.75.2-cloudplayx.5) is built from native/rclone; see native/rclone/README.md.
+Not included: build output, rclone.exe, the WinFsp installer (fetched by installer/build-release.ps1), private notes.
+Checked from a clean unpack: dotnet build 0 errors / 0 warnings, 152/152 unit tests pass.
+Status: PREVIEW. See docs/LAUNCH_READINESS_2026-10-21.md and docs/RELEASE_0.9.17.md for what is not yet verified.
+License: MIT (LICENSE); third-party components: THIRD_PARTY_NOTICES.md.
