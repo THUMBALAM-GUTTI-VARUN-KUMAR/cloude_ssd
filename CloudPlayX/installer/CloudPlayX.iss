@@ -2,7 +2,7 @@
 ; Built by build-release.ps1:
 ;   ISCC.exe /DAppVersion=0.8.0 /DSourceDir=..\dist\CloudPlayX-0.8.0-win-x64 /DWinFspMsi=..\tools\winfsp\winfsp-2.1.25156.msi /O..\dist CloudPlayX.iss
 #ifndef AppVersion
-  #define AppVersion "0.9.17"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\CloudPlayX-" + AppVersion + "-win-x64"
