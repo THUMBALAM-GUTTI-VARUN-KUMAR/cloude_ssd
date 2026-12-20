@@ -174,9 +174,9 @@ public sealed partial class AppHost : IAsyncDisposable
             {
                 CacheIndex.Register(s.Id, s.CacheDir, s.Definition.RemotePath);
                 // A TeraBox drive kept mounted after the last exit needs its bridge (normally still running).
-                if (TeraBoxService.IsTeraBoxMount(s.Definition))
+                if (TeraBoxService.IsTeraBoxMount(s.Definition) || IsCombinedMount(s.Definition))
                 {
-                    try { await TeraBox.EnsureBridgeAsync(ct); }
+                    try { await EnsureBridgesForMountAsync(s.Definition, ct); }
                     catch (Exception e) { _log.LogError("TeraBox bridge could not be started: {Error}", e.Message); }
                 }
             }
@@ -282,12 +282,33 @@ public sealed partial class AppHost : IAsyncDisposable
     /// A mounted TeraBox drive is only as alive as its bridge process. If the bridge stops answering (crash, killed), start
     /// it again; rclone retries its requests meanwhile, so the drive recovers instead of failing until the next logon.
     /// </summary>
+    private bool IsCombinedMount(MountDefinition d) =>
+        RemoteTypeOf(d.RemoteName) is "union" or "combine";
+
+    private async Task EnsureBridgesForMountAsync(MountDefinition d, CancellationToken ct)
+    {
+        if (TeraBoxService.IsTeraBoxMount(d))
+        {
+            await GetTeraBoxService(d.RemoteName).EnsureBridgeAsync(ct);
+            return;
+        }
+        if (IsCombinedMount(d))
+        {
+            if (TeraBox.HasLogin) await TeraBox.EnsureBridgeAsync(ct);
+            foreach (var r in Remotes.Where(x => TeraBoxService.IsTeraBoxRemoteName(x.Name) && !x.Name.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase)))
+            {
+                var svc = GetTeraBoxService(r.Name);
+                if (svc.HasLogin) await svc.EnsureBridgeAsync(ct);
+            }
+        }
+    }
+
     public async Task KeepBridgeAliveAsync()
     {
         if (Interlocked.Exchange(ref _bridgeCheckRunning, 1) == 1) return;
         try
         {
-            if (!Settings.Mounts.Any(m => TeraBoxService.IsTeraBoxMount(m) && Mounts.Get(m.Id) is { State: MountState.Mounted or MountState.Degraded or MountState.Starting })) return;
+            if (!Settings.Mounts.Any(m => (TeraBoxService.IsTeraBoxMount(m) || IsCombinedMount(m)) && Mounts.Get(m.Id) is { State: MountState.Mounted or MountState.Degraded or MountState.Starting })) return;
             if (await TeraBox.IsBridgeHealthyAsync(CancellationToken.None)) return;
             _log.LogWarning("The TeraBox bridge is not answering while a TeraBox drive is mounted; starting it again");
             await TeraBox.EnsureBridgeAsync(CancellationToken.None);
@@ -299,7 +320,7 @@ public sealed partial class AppHost : IAsyncDisposable
     public async Task<MountSession> MountAsync(MountDefinition def, CancellationToken ct = default)
     {
         if (Rclone is null) throw new InvalidOperationException("rclone was not found. See Diagnostics.");
-        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def) || IsCombinedMount(def)) await EnsureBridgesForMountAsync(def, ct);
         var budget = BudgetFor(def.Id);
         foreach (var w in budget.Warnings) _log.LogWarning("{Warning}", w);
         var cacheDir = Paths.MountCacheDir(Settings, def.Id);
@@ -333,7 +354,10 @@ public sealed partial class AppHost : IAsyncDisposable
         if (Settings.Mounts.FirstOrDefault(m => m.Id == mountId) is { } def && TeraBoxService.IsTeraBoxMount(def))
         {
             var baseName = TeraBoxService.BaseRemoteName(def.RemoteName);
-            if (!Settings.Mounts.Any(m => TeraBoxService.IsTeraBoxMount(m) && TeraBoxService.BaseRemoteName(m.RemoteName).Equals(baseName, StringComparison.OrdinalIgnoreCase) && Mounts.Get(m.Id) != null))
+            var usedByOther = Settings.Mounts.Any(m =>
+                Mounts.Get(m.Id) != null &&
+                (IsCombinedMount(m) || (TeraBoxService.IsTeraBoxMount(m) && TeraBoxService.BaseRemoteName(m.RemoteName).Equals(baseName, StringComparison.OrdinalIgnoreCase))));
+            if (!usedByOther)
                 await GetTeraBoxService(def.RemoteName).StopBridgeAsync();
         }
         StateChanged?.Invoke();
@@ -472,7 +496,7 @@ public sealed partial class AppHost : IAsyncDisposable
     public async Task<ImportPlan> PlanImportAsync(string sourceRoot, MountDefinition def, string remoteFolder, CancellationToken ct = default)
     {
         remoteFolder = GameImporter.NormalizeFolder(def, remoteFolder, (Mounts.Get(def.Id)?.DriveLetter)?.ToString());
-        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def) || IsCombinedMount(def)) await EnsureBridgesForMountAsync(def, ct);
         var tera = TeraBoxService.IsTeraBoxMount(def);
         // A chunked TeraBox drive stores large files as parts below the plan limit, so only the native remote has a per-file cap.
         long? max = tera && !TeraBoxService.IsChunked(def) && Settings.TeraBox.Plan is null or "Free" ? TeraBoxFreeMaxFileSize : null;
@@ -489,7 +513,7 @@ public sealed partial class AppHost : IAsyncDisposable
         try
         {
         if (Rclone is null) throw new InvalidOperationException("rclone was not found.");
-        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def) || IsCombinedMount(def)) await EnsureBridgesForMountAsync(def, ct);
         var result = await new GameImporter(RcloneConfig).ImportAsync(Rclone, def, plan, RemoteTypeOf(def.RemoteName) == "drive", fullVerify, progress, ct);
         _log.LogInformation("Import {Game} to {Dest}: verified={Verified} - {Message}", plan.GameName, result.Destination, result.Verified, result.Message);
         if (!result.Verified) return (result, null);

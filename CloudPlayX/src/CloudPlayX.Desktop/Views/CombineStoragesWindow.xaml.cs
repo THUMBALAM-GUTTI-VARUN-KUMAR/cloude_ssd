@@ -43,6 +43,8 @@ public partial class CombineStoragesWindow : Window
     public string RemoteName { get; private set; } = "";
     public string DisplayName { get; private set; } = "";
     public bool ReadOnlyMount { get; private set; }
+    public bool HideIndividualDrives { get; private set; }
+    public IReadOnlyList<string> SelectedRemotes { get; private set; } = [];
 
     private string NextName(string prefix)
     {
@@ -78,6 +80,8 @@ public partial class CombineStoragesWindow : Window
             RemoteName = remote;
             DisplayName = display;
             ReadOnlyMount = ReadOnlyBox.IsChecked == true;
+            HideIndividualDrives = HideIndividualBox.IsChecked == true;
+            SelectedRemotes = selected;
             DialogResult = true;
         }
         catch (Exception ex) { ShowError(Redactor.Redact(ex.Message)); }

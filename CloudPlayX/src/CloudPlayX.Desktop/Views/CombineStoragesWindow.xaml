@@ -31,7 +31,8 @@
         <TextBlock x:Name="EmptyHint" Visibility="Collapsed" Style="{StaticResource Caption}" Foreground="{StaticResource Warning}" Margin="0,8,0,0"
                    Text="Connect at least 2 cloud accounts first (e.g. Google Drive, MEGA, pCloud, TeraBox) before merging." />
 
-        <CheckBox x:Name="ReadOnlyBox" Margin="0,12,0,0" Content="Mount merged drive as read-only" />
+        <CheckBox x:Name="HideIndividualBox" IsChecked="True" Margin="0,12,0,0" Content="Hide individual drives (unmount merged storages so only 1 combined drive shows in Explorer)" />
+        <CheckBox x:Name="ReadOnlyBox" Margin="0,8,0,0" Content="Mount merged drive as read-only" />
 
         <TextBlock x:Name="Status" Style="{StaticResource Caption}" Margin="0,12,0,0" Foreground="{StaticResource Accent}" TextWrapping="Wrap" />
         <ProgressBar x:Name="Progress" IsIndeterminate="True" Margin="0,8,0,0" Visibility="Collapsed" />

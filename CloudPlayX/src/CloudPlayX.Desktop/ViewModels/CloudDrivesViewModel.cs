@@ -293,8 +293,25 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
     private async Task CombineStorages()
     {
         var w = new Views.CombineStoragesWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
-        if (w.ShowDialog() == true)
-            await MountConnectedRemoteAsync(w.DisplayName, w.RemoteName, w.ReadOnlyMount);
+        if (w.ShowDialog() != true) return;
+        if (w.HideIndividualDrives)
+        {
+            var selected = new HashSet<string>(w.SelectedRemotes, StringComparer.OrdinalIgnoreCase);
+            var toHide = Host.Settings.Mounts
+                .Where(m => selected.Contains(TeraBoxService.BaseRemoteName(m.RemoteName)))
+                .ToList();
+            foreach (var m in toHide)
+            {
+                m.AutoMount = false;
+                if (Host.Mounts.Get(m.Id) != null)
+                {
+                    Say($"Unmounting {m.DisplayName} so only the combined drive is shown…", "accent");
+                    try { await Host.UnmountAsync(m.Id); } catch (Exception) { }
+                }
+            }
+            Host.SaveSettings();
+        }
+        await MountConnectedRemoteAsync(w.DisplayName, w.RemoteName, w.ReadOnlyMount);
     }
 
     private async Task MountConnectedRemoteAsync(string displayName, string remoteName, bool readOnly)
