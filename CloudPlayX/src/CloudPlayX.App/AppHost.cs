@@ -39,6 +39,8 @@ public sealed partial class AppHost : IAsyncDisposable
         _log = LoggerFactory.CreateLogger<AppHost>();
         RcloneConfig = new RcloneConfigService(paths, LoggerFactory.CreateLogger<RcloneConfigService>());
         Drive = new GoogleDriveConnector(RcloneConfig, LoggerFactory.CreateLogger<GoogleDriveConnector>());
+        Mega = new MegaConnector(RcloneConfig, LoggerFactory.CreateLogger<MegaConnector>());
+        PCloud = new PCloudConnector(RcloneConfig, LoggerFactory.CreateLogger<PCloudConnector>());
         TeraBox = new TeraBoxService(paths, Settings, RcloneConfig, () => Rclone, CpxPath, LoggerFactory.CreateLogger<TeraBoxService>());
         Mounts = new RcloneMountService(paths, RcloneConfig, LoggerFactory.CreateLogger<RcloneMountService>());
         Profiles = new ProfileStore(paths.DatabaseFile);
@@ -83,6 +85,8 @@ public sealed partial class AppHost : IAsyncDisposable
     public RcloneInfo? Rclone { get; private set; }
     public RcloneConfigService RcloneConfig { get; }
     public GoogleDriveConnector Drive { get; }
+    public MegaConnector Mega { get; }
+    public PCloudConnector PCloud { get; }
     public TeraBoxService TeraBox { get; }
     public RcloneMountService Mounts { get; }
     public ProfileStore Profiles { get; }

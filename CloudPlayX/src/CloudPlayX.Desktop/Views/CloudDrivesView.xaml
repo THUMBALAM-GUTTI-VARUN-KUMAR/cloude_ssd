@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,14,20">
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+            <WrapPanel Margin="0,0,0,14">
                 <Button Style="{StaticResource Primary}" Command="{Binding ConnectGoogleDriveCommand}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center" />
@@ -16,8 +16,20 @@
                         <TextBlock Text="Connect TeraBox" />
                     </StackPanel>
                 </Button>
+                <Button Command="{Binding ConnectMegaCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE753;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Connect MEGA" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding ConnectPCloudCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE753;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Connect pCloud" />
+                    </StackPanel>
+                </Button>
                 <Button Content="Add virtual drive" Command="{Binding AddDriveCommand}" CommandParameter="{x:Null}" />
-            </StackPanel>
+            </WrapPanel>
             <TextBlock Text="{Binding TeraBoxStatus}" Style="{StaticResource Caption}" Margin="0,-6,0,12" TextWrapping="Wrap" />
 
             <TextBlock Text="Virtual drives" Style="{StaticResource H2}" />

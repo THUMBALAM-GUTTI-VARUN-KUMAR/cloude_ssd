@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using CloudPlayX.Diagnostics;
+using Microsoft.Extensions.Logging;
+
+namespace CloudPlayX.Mount;
+
+internal static class RcloneRcHelper
+{
+    public static void ValidateRemoteName(string remoteName)
+    {
+        if (!Regex.IsMatch(remoteName, "^[A-Za-z0-9_\\-]{1,40}$"))
+            throw new ArgumentException("Account name may only contain letters, digits, '-' and '_'.");
+    }
+
+    public static async Task WithRcdAsync(
+        RcloneConfigService config,
+        RcloneInfo rclone,
+        Func<RcClient, Task> action,
+        CancellationToken ct)
+    {
+        var port = RcClient.FindFreeLoopbackPort();
+        var user = SecretStore.RandomToken(12);
+        var pass = SecretStore.RandomToken(24);
+        var env = new Dictionary<string, string?>(config.BaseEnvironment())
+        {
+            ["RCLONE_RC_USER"] = user,
+            ["RCLONE_RC_PASS"] = pass
+        };
+        var runner = new RcloneRunner(rclone.Path, env);
+        var psi = runner.CreateStartInfo(["rcd", "--rc-addr", $"127.0.0.1:{port}"]);
+        using var proc = Process.Start(psi)!;
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+        using var rc = new RcClient(port, user, pass, TimeSpan.FromMinutes(10));
+        try
+        {
+            for (int i = 0; i < 50 && !await rc.PingAsync(ct); i++) await Task.Delay(100, ct);
+            await action(rc);
+        }
+        finally
+        {
+            try { await rc.CallAsync("core/quit", null, CancellationToken.None, TimeSpan.FromSeconds(3)); } catch (Exception) { }
+            if (!proc.WaitForExit(3000)) try { proc.Kill(true); } catch (InvalidOperationException) { }
+        }
+    }
+
+    public static async Task VerifyOrDeleteAsync(RcClient rc, string remoteName, string providerName, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            var about = await rc.CallAsync("operations/about", new { fs = remoteName + ":" }, ct, TimeSpan.FromMinutes(1));
+            log.LogInformation("{Provider} connected: quota total={Total} used={Used}", providerName, about["total"]?.ToString(), about["used"]?.ToString());
+        }
+        catch
+        {
+            try { await rc.CallAsync("config/delete", new { name = remoteName }, CancellationToken.None, TimeSpan.FromSeconds(10)); } catch (Exception) { }
+            throw;
+        }
+    }
+}
+
+/// <summary>
+/// Creates a MEGA remote through rclone's rc API (password is obscured by rclone and stored in the DPAPI-protected rclone.conf).
+/// </summary>
+public sealed class MegaConnector(RcloneConfigService config, ILogger<MegaConnector> log)
+{
+    public sealed record Request(string RemoteName, string Email, string Password, string? TwoFactorCode = null);
+
+    public async Task ConnectAsync(RcloneInfo rclone, Request req, IProgress<string>? progress, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+        if (string.IsNullOrWhiteSpace(req.Email)) throw new ArgumentException("MEGA email is required.");
+        if (string.IsNullOrEmpty(req.Password)) throw new ArgumentException("MEGA password is required.");
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            var parameters = new Dictionary<string, string>
+            {
+                ["user"] = req.Email.Trim(),
+                ["pass"] = req.Password
+            };
+            if (!string.IsNullOrWhiteSpace(req.TwoFactorCode))
+                parameters["2fa"] = req.TwoFactorCode.Trim();
+
+            progress?.Report("Connecting to MEGA…");
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type = "mega",
+                parameters,
+                opt = new { nonInteractive = true, obscure = true }
+            }, ct);
+
+            var err = node["Error"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(err))
+                throw new InvalidOperationException("MEGA setup failed: " + Redactor.Redact(err));
+
+            progress?.Report("Verifying access to MEGA…");
+            await RcloneRcHelper.VerifyOrDeleteAsync(rc, req.RemoteName, "MEGA", log, ct);
+        }, ct);
+    }
+}
+
+/// <summary>
+/// Creates a pCloud remote through rclone's rc config state machine (browser OAuth).
+/// </summary>
+public sealed class PCloudConnector(RcloneConfigService config, ILogger<PCloudConnector> log)
+{
+    public sealed record Request(string RemoteName, string? ClientId = null, string? ClientSecret = null);
+
+    public async Task ConnectAsync(RcloneInfo rclone, Request req, IProgress<string>? progress, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            var parameters = new Dictionary<string, string>();
+            if (!string.IsNullOrWhiteSpace(req.ClientId) && !string.IsNullOrWhiteSpace(req.ClientSecret))
+            {
+                parameters["client_id"] = req.ClientId.Trim();
+                parameters["client_secret"] = req.ClientSecret.Trim();
+            }
+
+            progress?.Report("Starting pCloud configuration…");
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type = "pcloud",
+                parameters,
+                opt = new { nonInteractive = true, obscure = false }
+            }, ct);
+
+            for (int step = 0; step < 10; step++)
+            {
+                var state = node["State"]?.GetValue<string>() ?? "";
+                var err = node["Error"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(err))
+                    throw new InvalidOperationException("pCloud setup failed: " + Redactor.Redact(err));
+                if (string.IsNullOrEmpty(state)) break;
+
+                var option = node["Option"]?["Name"]?.GetValue<string>() ?? "";
+                string answer = option switch
+                {
+                    "config_is_local" => "true",
+                    _ => node["Option"]?["DefaultStr"]?.GetValue<string>() ?? ""
+                };
+                if (option == "config_is_local")
+                    progress?.Report("Opening pCloud's sign-in page in your browser. Complete the login there; CLOUDPLAY X never sees your password.");
+                else
+                    progress?.Report($"Finishing configuration ({option})…");
+
+                log.LogInformation("pCloud config step {Option}", option);
+                node = await rc.CallAsync("config/update", new
+                {
+                    name = req.RemoteName,
+                    parameters = new Dictionary<string, string>(),
+                    opt = new { nonInteractive = true, obscure = false, @continue = true, state, result = answer }
+                }, ct, TimeSpan.FromMinutes(10));
+            }
+
+            progress?.Report("Verifying access to pCloud…");
+            await RcloneRcHelper.VerifyOrDeleteAsync(rc, req.RemoteName, "pCloud", log, ct);
+        }, ct);
+    }
+}

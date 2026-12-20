@@ -257,6 +257,40 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
     }
 
     [RelayCommand]
+    private async Task ConnectMega()
+    {
+        var w = new Views.ConnectMegaWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
+        if (w.ShowDialog() == true)
+            await MountConnectedRemoteAsync("MEGA", w.RemoteName, w.ReadOnlyMount);
+    }
+
+    [RelayCommand]
+    private async Task ConnectPCloud()
+    {
+        var w = new Views.ConnectPCloudWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
+        if (w.ShowDialog() == true)
+            await MountConnectedRemoteAsync("pCloud", w.RemoteName, w.ReadOnlyMount);
+    }
+
+    private async Task MountConnectedRemoteAsync(string displayName, string remoteName, bool readOnly)
+    {
+        await Host.RefreshRemotesAsync();
+        OnStateChanged();
+        var def = new MountDefinition { DisplayName = displayName, RemoteName = remoteName, RemotePath = "", AutoMount = true, ReadOnly = readOnly };
+        Host.Settings.Mounts.Add(def);
+        Host.SaveSettings();
+        Say($"{displayName} connected. Mounting…", "accent");
+        await RunAsync(async () =>
+        {
+            var s = await Host.MountAsync(def);
+            def.DriveLetter = s.DriveLetter.ToString();
+            Host.SaveSettings();
+            Say($"{displayName} is ready as drive {s.DriveLetter}: in File Explorer{(def.ReadOnly ? " (read-only)" : "")}. Next: Game Library → Add game.", "ok");
+        });
+        OnStateChanged();
+    }
+
+    [RelayCommand]
     private async Task ConnectGoogleDrive()
     {
         var w = new Views.ConnectDriveWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };

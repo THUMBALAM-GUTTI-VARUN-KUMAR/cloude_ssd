@@ -1,0 +1,29 @@
+<Window x:Class="CloudPlayX.Desktop.Views.ConnectMegaWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Connect MEGA" Width="540" Style="{StaticResource DialogWindow}" WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="26,22">
+        <TextBlock Text="Connect MEGA" Style="{StaticResource H1}" />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,16" TextWrapping="Wrap"
+                   Text="Sign in with your MEGA account (20 GB free). Your password is obscured by rclone and stored in the DPAPI-encrypted config." />
+
+        <TextBlock Text="MEGA EMAIL" Style="{StaticResource Label}" />
+        <TextBox x:Name="EmailBox" Margin="0,0,0,12" />
+
+        <TextBlock Text="PASSWORD" Style="{StaticResource Label}" />
+        <PasswordBox x:Name="PasswordBox" Margin="0,0,0,12" />
+
+        <TextBlock Text="2FA CODE (optional — only if 2FA is enabled on your MEGA account)" Style="{StaticResource Label}" />
+        <TextBox x:Name="TwoFactorBox" Margin="0,0,0,12" />
+
+        <CheckBox x:Name="ReadOnlyBox" Margin="0,4,0,0" Content="Mount as read-only (protects cloud files)" />
+
+        <TextBlock x:Name="Status" Style="{StaticResource Caption}" Margin="0,14,0,0" Foreground="{StaticResource Accent}" TextWrapping="Wrap" />
+        <ProgressBar x:Name="Progress" IsIndeterminate="True" Margin="0,8,0,0" Visibility="Collapsed" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="Cancel" Click="Cancel" Margin="0,0,10,0" />
+            <Button x:Name="ConnectButton" Style="{StaticResource Primary}" Content="Connect MEGA" Click="Connect" Margin="0" />
+        </StackPanel>
+    </StackPanel>
+</Window>

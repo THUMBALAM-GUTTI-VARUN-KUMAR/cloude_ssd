@@ -53,9 +53,27 @@ public static class ProviderRegistry
         "Connect TeraBox: load terabox-client.json and scan the QR code, or sign in with the TeraBox website (unofficial). See TERABOX_INTEGRATION.md.",
         "https://www.terabox.com/integrations/docs?lang=en");
 
+    public static readonly CloudProvider Mega = new(
+        "mega", "MEGA", "mega", SupportLevel.AvailableUntested,
+        new ProviderCapabilities(RangeReads: true, Checksums: false, Writes: true, ChangeNotifications: false,
+            "20 GB free; connects with your MEGA email and password (optional 2FA) via rclone."),
+        RequiresOAuthClient: false,
+        "Sign in with your MEGA email and password in Cloud Drives.",
+        "https://rclone.org/mega/");
+
+    public static readonly CloudProvider PCloud = new(
+        "pcloud", "pCloud", "pcloud", SupportLevel.AvailableUntested,
+        new ProviderCapabilities(RangeReads: true, Checksums: true, Writes: true, ChangeNotifications: false,
+            "10 GB free; connects via pCloud OAuth in your browser via rclone."),
+        RequiresOAuthClient: false,
+        "Sign in on pCloud's page in your browser from Cloud Drives.",
+        "https://rclone.org/pcloud/");
+
     public static IReadOnlyList<CloudProvider> All { get; } =
     [
         GoogleDrive,
+        Mega,
+        PCloud,
         new("onedrive", "Microsoft OneDrive", "onedrive", SupportLevel.AvailableUntested,
             new ProviderCapabilities(true, true, true, true), true,
             "Configure with 'rclone config' (backend 'onedrive') using CLOUDPLAY X's config file, then add it in Cloud Drives.", "https://rclone.org/onedrive/"),
