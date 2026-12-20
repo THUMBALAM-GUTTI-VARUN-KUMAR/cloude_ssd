@@ -15,6 +15,7 @@ public partial class ConnectMegaWindow : Window
     {
         _host = host;
         InitializeComponent();
+        NameBox.Text = NextName();
     }
 
     public string RemoteName { get; private set; } = "";
@@ -40,7 +41,7 @@ public partial class ConnectMegaWindow : Window
         Status.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
         ConnectButton.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
-        var remote = NextName();
+        var remote = string.IsNullOrWhiteSpace(NameBox.Text) ? NextName() : NameBox.Text.Trim();
         var req = new MegaConnector.Request(remote, EmailBox.Text.Trim(), PasswordBox.Password, TwoFactorBox.Text.Trim());
         var progress = new Progress<string>(m => Status.Text = m);
         try

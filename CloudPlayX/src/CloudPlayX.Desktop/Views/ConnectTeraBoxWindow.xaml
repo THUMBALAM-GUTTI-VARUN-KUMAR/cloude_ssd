@@ -4,8 +4,11 @@
         Title="Connect TeraBox" Width="600" Style="{StaticResource DialogWindow}" WindowStartupLocation="CenterOwner">
     <StackPanel Margin="26,22">
         <TextBlock Text="Connect TeraBox" Style="{StaticResource H1}" />
-        <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,16" TextWrapping="Wrap"
-                   Text="Uses TeraBox's official Open Platform. You approve access in the TeraBox app on your phone; CLOUDPLAY X never sees your TeraBox password. Your TeraBox appears as drive T: in File Explorer." />
+        <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
+                   Text="Uses TeraBox's official Open Platform. You approve access in the TeraBox app on your phone; CLOUDPLAY X never sees your TeraBox password. Your TeraBox appears as a drive in File Explorer." />
+
+        <TextBlock Text="TERABOX ACCOUNT NAME (e.g. terabox, terabox2, terabox3 for multiple accounts)" Style="{StaticResource Label}" />
+        <TextBox x:Name="AccountNameBox" Margin="0,0,0,12" />
 
         <!-- No developer credentials yet -->
         <Border x:Name="NeedKeysBox" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource Warning}" Background="{StaticResource Surface}" Padding="14,12">

@@ -164,3 +164,190 @@ public sealed class PCloudConnector(RcloneConfigService config, ILogger<PCloudCo
         }, ct);
     }
 }
+
+/// <summary>
+/// Generic browser-OAuth connector for rclone backends (OneDrive, Dropbox, Yandex Disk, Box).
+/// </summary>
+public sealed class OAuthCloudConnector(RcloneConfigService config, ILogger<OAuthCloudConnector> log)
+{
+    public sealed record Request(string RemoteName, string BackendType, string DisplayName);
+
+    public async Task ConnectAsync(RcloneInfo rclone, Request req, IProgress<string>? progress, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            progress?.Report($"Starting {req.DisplayName} configuration…");
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type = req.BackendType,
+                parameters = new Dictionary<string, string>(),
+                opt = new { nonInteractive = true, obscure = false }
+            }, ct);
+
+            for (int step = 0; step < 12; step++)
+            {
+                var state = node["State"]?.GetValue<string>() ?? "";
+                var err = node["Error"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(err))
+                    throw new InvalidOperationException($"{req.DisplayName} setup failed: " + Redactor.Redact(err));
+                if (string.IsNullOrEmpty(state)) break;
+
+                var option = node["Option"]?["Name"]?.GetValue<string>() ?? "";
+                string answer = option switch
+                {
+                    "config_is_local" => "true",
+                    "config_type" => "onedrive",
+                    "config_driveid" => node["Option"]?["Examples"]?.AsArray().FirstOrDefault()?["Value"]?.GetValue<string>()
+                                       ?? node["Option"]?["DefaultStr"]?.GetValue<string>() ?? "",
+                    _ => node["Option"]?["DefaultStr"]?.GetValue<string>() ?? ""
+                };
+                if (option == "config_is_local")
+                    progress?.Report($"Opening {req.DisplayName}'s sign-in page in your browser. Complete the login there; CLOUDPLAY X never sees your password.");
+                else
+                    progress?.Report($"Finishing configuration ({option})…");
+
+                log.LogInformation("{Provider} config step {Option}", req.DisplayName, option);
+                node = await rc.CallAsync("config/update", new
+                {
+                    name = req.RemoteName,
+                    parameters = new Dictionary<string, string>(),
+                    opt = new { nonInteractive = true, obscure = false, @continue = true, state, result = answer }
+                }, ct, TimeSpan.FromMinutes(10));
+            }
+
+            progress?.Report($"Verifying access to {req.DisplayName}…");
+            await RcloneRcHelper.VerifyOrDeleteAsync(rc, req.RemoteName, req.DisplayName, log, ct);
+        }, ct);
+    }
+}
+
+/// <summary>
+/// Connects Koofr (10 GB free) using email + app password.
+/// </summary>
+public sealed class KoofrConnector(RcloneConfigService config, ILogger<KoofrConnector> log)
+{
+    public sealed record Request(string RemoteName, string Email, string AppPassword);
+
+    public async Task ConnectAsync(RcloneInfo rclone, Request req, IProgress<string>? progress, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+        if (string.IsNullOrWhiteSpace(req.Email)) throw new ArgumentException("Koofr email is required.");
+        if (string.IsNullOrEmpty(req.AppPassword)) throw new ArgumentException("Koofr app password is required.");
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            progress?.Report("Connecting to Koofr…");
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type = "koofr",
+                parameters = new Dictionary<string, string>
+                {
+                    ["provider"] = "koofr",
+                    ["user"] = req.Email.Trim(),
+                    ["password"] = req.AppPassword
+                },
+                opt = new { nonInteractive = true, obscure = true }
+            }, ct);
+
+            var err = node["Error"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(err))
+                throw new InvalidOperationException("Koofr setup failed: " + Redactor.Redact(err));
+
+            progress?.Report("Verifying access to Koofr…");
+            await RcloneRcHelper.VerifyOrDeleteAsync(rc, req.RemoteName, "Koofr", log, ct);
+        }, ct);
+    }
+}
+
+/// <summary>
+/// Connects any WebDAV / Nextcloud / OwnCloud server.
+/// </summary>
+public sealed class WebDavConnector(RcloneConfigService config, ILogger<WebDavConnector> log)
+{
+    public sealed record Request(string RemoteName, string Url, string User, string Password, string Vendor = "other");
+
+    public async Task ConnectAsync(RcloneInfo rclone, Request req, IProgress<string>? progress, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+        if (!Uri.TryCreate(req.Url.Trim(), UriKind.Absolute, out _)) throw new ArgumentException("A valid WebDAV URL is required.");
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            var parameters = new Dictionary<string, string>
+            {
+                ["url"] = req.Url.Trim(),
+                ["vendor"] = req.Vendor
+            };
+            if (!string.IsNullOrWhiteSpace(req.User)) parameters["user"] = req.User.Trim();
+            if (!string.IsNullOrEmpty(req.Password)) parameters["pass"] = req.Password;
+
+            progress?.Report("Connecting to WebDAV…");
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type = "webdav",
+                parameters,
+                opt = new { nonInteractive = true, obscure = true }
+            }, ct);
+
+            var err = node["Error"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(err))
+                throw new InvalidOperationException("WebDAV setup failed: " + Redactor.Redact(err));
+
+            progress?.Report("Verifying WebDAV access…");
+            await RcloneRcHelper.VerifyOrDeleteAsync(rc, req.RemoteName, "WebDAV", log, ct);
+        }, ct);
+    }
+}
+
+public enum MergeMode { Union, Combine }
+
+/// <summary>
+/// Merges multiple connected rclone remotes into a single virtual remote using rclone's 'union' (pooled space)
+/// or 'combine' (one folder per cloud).
+/// </summary>
+public sealed class StorageMergeConnector(RcloneConfigService config, ILogger<StorageMergeConnector> log)
+{
+    public sealed record Request(string RemoteName, MergeMode Mode, IReadOnlyList<string> SourceRemotes);
+
+    public async Task CreateAsync(RcloneInfo rclone, Request req, CancellationToken ct)
+    {
+        RcloneRcHelper.ValidateRemoteName(req.RemoteName);
+        if (req.SourceRemotes.Count < 2)
+            throw new ArgumentException("Select at least 2 cloud storages to merge.");
+
+        await RcloneRcHelper.WithRcdAsync(config, rclone, async rc =>
+        {
+            var type = req.Mode == MergeMode.Union ? "union" : "combine";
+            var upstreams = req.Mode == MergeMode.Union
+                ? string.Join(" ", req.SourceRemotes.Select(r => $"{r}:"))
+                : string.Join(" ", req.SourceRemotes.Select(r => $"{r}={r}:"));
+
+            var parameters = new Dictionary<string, string> { ["upstreams"] = upstreams };
+            if (req.Mode == MergeMode.Union)
+            {
+                parameters["action_policy"] = "epall";
+                parameters["create_policy"] = "mfs";
+                parameters["search_policy"] = "ff";
+            }
+
+            var node = await rc.CallAsync("config/create", new
+            {
+                name = req.RemoteName,
+                type,
+                parameters,
+                opt = new { nonInteractive = true, obscure = false }
+            }, ct);
+
+            var err = node["Error"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(err))
+                throw new InvalidOperationException("Merge setup failed: " + Redactor.Redact(err));
+
+            log.LogInformation("Created {Type} remote {Name} over [{Sources}]", type, req.RemoteName, string.Join(", ", req.SourceRemotes));
+        }, ct);
+    }
+}

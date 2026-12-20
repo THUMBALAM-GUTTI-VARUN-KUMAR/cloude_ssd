@@ -35,8 +35,10 @@ public sealed class TeraBoxService
     private readonly ILogger _log;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private readonly SemaphoreSlim _bridgeGate = new(1, 1);
+    private readonly Action? _saveSubSettings;
 
-    public TeraBoxService(AppPaths paths, AppSettings settings, RcloneConfigService config, Func<RcloneInfo?> rclone, string cpxPath, ILogger log)
+    public TeraBoxService(AppPaths paths, AppSettings settings, RcloneConfigService config, Func<RcloneInfo?> rclone, string cpxPath, ILogger log,
+        string remoteName = RemoteName, Action? saveSubSettings = null)
     {
         _paths = paths;
         _settings = settings;
@@ -44,7 +46,12 @@ public sealed class TeraBoxService
         _rclone = rclone;
         _cpx = cpxPath;
         _log = log;
+        AccountRemoteName = remoteName;
+        _saveSubSettings = saveSubSettings;
     }
+
+    public string AccountRemoteName { get; }
+    public string AccountChunkedRemoteName => AccountRemoteName + "-chunked";
 
     public TeraBoxClientFile? Client => TeraBoxClientFile.Find(_paths.TeraBoxClientFile);
     /// <summary>The transport selected in settings, with the HttpClient it needs (caller disposes it).</summary>
@@ -82,6 +89,7 @@ public sealed class TeraBoxService
             _settings.TeraBox.Transport = "web";
             _settings.TeraBox.Account = user.Name;
             _settings.TeraBox.Plan = user.Plan;
+            _saveSubSettings?.Invoke();
             await EnsureRemoteAsync(ct);
             // A running bridge still holds the old session (or the other transport). Restart it rather than only stopping
             // it: a mounted drive would otherwise be left talking to nothing (seen after a re-sign-in on 2026-10-19).
@@ -99,13 +107,24 @@ public sealed class TeraBoxService
     /// <summary>rclone chunker overlay on top of <see cref="RemoteName"/>: large files are stored as parts below the plan limit.</summary>
     public const string ChunkedRemoteName = "terabox-chunked";
 
-    public static bool IsTeraBoxMount(MountDefinition d) =>
-        d.RemoteName.Equals(RemoteName, StringComparison.OrdinalIgnoreCase) || d.RemoteName.Equals(ChunkedRemoteName, StringComparison.OrdinalIgnoreCase);
+    public static string BaseRemoteName(string remoteName) =>
+        remoteName.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase)
+            ? remoteName[..^"-chunked".Length]
+            : remoteName;
 
-    public static bool IsChunked(MountDefinition d) => d.RemoteName.Equals(ChunkedRemoteName, StringComparison.OrdinalIgnoreCase);
+    public static bool IsTeraBoxRemoteName(string remoteName)
+    {
+        var b = BaseRemoteName(remoteName);
+        return b.Equals(RemoteName, StringComparison.OrdinalIgnoreCase)
+            || (b.StartsWith(RemoteName, StringComparison.OrdinalIgnoreCase) && b.Length > RemoteName.Length && b[RemoteName.Length..].All(char.IsDigit));
+    }
+
+    public static bool IsTeraBoxMount(MountDefinition d) => IsTeraBoxRemoteName(d.RemoteName);
+
+    public static bool IsChunked(MountDefinition d) => d.RemoteName.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The remote a TeraBox drive should use with the current settings.</summary>
-    public string DriveRemoteName => _settings.TeraBox.ChunkLargeFiles ? ChunkedRemoteName : RemoteName;
+    public string DriveRemoteName => _settings.TeraBox.ChunkLargeFiles ? AccountChunkedRemoteName : AccountRemoteName;
 
     /// <summary>Chunk size actually used: the setting, kept safely below the plan's per-file limit (4 GB decimal on Free).</summary>
     public static long EffectiveChunkBytes(TeraBoxSettings s) =>
@@ -145,10 +164,11 @@ public sealed class TeraBoxService
         _settings.TeraBox.Transport = "official";
         if (_rclone() is { } rc)
         {
-            try { await _config.DeleteRemoteAsync(rc, ChunkedRemoteName, ct); } catch (InvalidOperationException) { }
-            try { await _config.DeleteRemoteAsync(rc, RemoteName, ct); } catch (InvalidOperationException) { }
+            try { await _config.DeleteRemoteAsync(rc, AccountChunkedRemoteName, ct); } catch (InvalidOperationException) { }
+            try { await _config.DeleteRemoteAsync(rc, AccountRemoteName, ct); } catch (InvalidOperationException) { }
         }
         _settings.TeraBox.Account = _settings.TeraBox.Plan = null;
+        _saveSubSettings?.Invoke();
     }
 
     // ------------------------------------------------------------------ rclone remote
@@ -180,24 +200,22 @@ public sealed class TeraBoxService
         if (_settings.TeraBox.BridgePort == 0) _settings.TeraBox.BridgePort = FreePort();
         var url = $"http://127.0.0.1:{_settings.TeraBox.BridgePort}/";
         var remotes = await _config.ListRemotesAsync(rclone, ct);
-        var exists = remotes.Any(r => r.Name == RemoteName);
+        var exists = remotes.Any(r => r.Name == AccountRemoteName);
         string[] args = exists
-            ? ["config", "update", RemoteName, $"url={url}", "--obscure", $"pass={BridgeSecret()}", "--non-interactive"]
-            : ["config", "create", RemoteName, "webdav", $"url={url}", "vendor=other", $"user={BridgeUser}", $"pass={BridgeSecret()}",
+            ? ["config", "update", AccountRemoteName, $"url={url}", "--obscure", $"pass={BridgeSecret()}", "--non-interactive"]
+            : ["config", "create", AccountRemoteName, "webdav", $"url={url}", "vendor=other", $"user={BridgeUser}", $"pass={BridgeSecret()}",
                "description=CLOUDPLAY X TeraBox bridge", "--obscure", "--non-interactive"];
         var r = await _config.CreateRunner(rclone).RunAsync(args, TimeSpan.FromSeconds(30), ct);
         if (!r.Success) throw new InvalidOperationException("Could not save the TeraBox drive settings: " + Redactor.Redact(r.StdErr.Trim()));
 
-        // Chunker overlay: files above the chunk size become parts ("name.rclone_chunk.001" …) plus a small metadata object
-        // holding the logical size and an MD5 of the whole file; the drive shows one file of the original size. Files below
-        // the chunk size are stored unchanged and stay readable through either remote.
         var chunk = $"{EffectiveChunkBytes(_settings.TeraBox) / (1024 * 1024)}Mi";
-        string[] cargs = remotes.Any(x => x.Name == ChunkedRemoteName)
-            ? ["config", "update", ChunkedRemoteName, $"chunk_size={chunk}", "--non-interactive"]
-            : ["config", "create", ChunkedRemoteName, "chunker", $"remote={RemoteName}:", $"chunk_size={chunk}", "hash_type=md5",
+        string[] cargs = remotes.Any(x => x.Name == AccountChunkedRemoteName)
+            ? ["config", "update", AccountChunkedRemoteName, $"chunk_size={chunk}", "--non-interactive"]
+            : ["config", "create", AccountChunkedRemoteName, "chunker", $"remote={AccountRemoteName}:", $"chunk_size={chunk}", "hash_type=md5",
                "description=CLOUDPLAY X TeraBox large files (parts below the plan limit)", "--non-interactive"];
         var cr = await _config.CreateRunner(rclone).RunAsync(cargs, TimeSpan.FromSeconds(30), ct);
         if (!cr.Success) throw new InvalidOperationException("Could not save the TeraBox large-file settings: " + Redactor.Redact(cr.StdErr.Trim()));
+        _saveSubSettings?.Invoke();
     }
 
     // ------------------------------------------------------------------ bridge process

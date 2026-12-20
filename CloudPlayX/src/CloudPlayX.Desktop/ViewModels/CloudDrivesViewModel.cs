@@ -82,21 +82,30 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
         var w = new Views.ConnectTeraBoxWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
         if (w.ShowDialog() != true) return;
         await Host.RefreshRemotesAsync();
-        var def = Host.Settings.Mounts.FirstOrDefault(Host.IsTeraBoxMount);
+        var svc = Host.GetTeraBoxService(w.RemoteName);
+        var driveRemote = svc.DriveRemoteName;
+        var def = Host.Settings.Mounts.FirstOrDefault(m => TeraBoxService.BaseRemoteName(m.RemoteName).Equals(w.RemoteName, StringComparison.OrdinalIgnoreCase));
         if (def is null)
         {
-            def = new MountDefinition { DisplayName = "TeraBox Cloud SSD", RemoteName = Host.TeraBox.DriveRemoteName, RemotePath = "", DriveLetter = "T", AutoMount = true };
+            def = new MountDefinition
+            {
+                DisplayName = w.RemoteName.Equals(TeraBoxService.RemoteName, StringComparison.OrdinalIgnoreCase) ? "TeraBox Cloud SSD" : $"TeraBox ({w.RemoteName})",
+                RemoteName = driveRemote,
+                RemotePath = "",
+                DriveLetter = w.RemoteName.Equals(TeraBoxService.RemoteName, StringComparison.OrdinalIgnoreCase) ? "T" : null,
+                AutoMount = true
+            };
             Host.Settings.Mounts.Add(def);
         }
         Host.SaveSettings();
         OnStateChanged();
-        Say($"TeraBox connected ({w.User?.Plan} account). Mounting…", "accent");
+        Say($"TeraBox ({w.RemoteName}) connected ({w.User?.Plan} account). Mounting…", "accent");
         await RunAsync(async () =>
         {
             var s = await Host.MountAsync(def);
             def.DriveLetter = s.DriveLetter.ToString();
             Host.SaveSettings();
-            Say($"TeraBox is ready as drive {s.DriveLetter}: in File Explorer." +
+            Say($"TeraBox ({w.RemoteName}) is ready as drive {s.DriveLetter}: in File Explorer." +
                 (w.User?.VipType == 0 ? " Free TeraBox accounts accept files up to 4 GB each; bigger files are not uploaded." : ""), "ok");
         });
         OnStateChanged();
@@ -105,9 +114,9 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
 
     public override void OnStateChanged()
     {
-        Accounts.ReplaceWith(Host.Remotes.Where(r => r.Name != TeraBoxService.ChunkedRemoteName).Select(r => new KeyValueRow(r.Name,
-            r.Name == TeraBoxService.RemoteName
-                ? Host.TeraBox.UsesWebSession ? "TeraBox (website session, unofficial)" : "TeraBox (official API)"
+        Accounts.ReplaceWith(Host.Remotes.Where(r => !r.Name.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase)).Select(r => new KeyValueRow(r.Name,
+            TeraBoxService.IsTeraBoxRemoteName(r.Name)
+                ? Host.GetTeraBoxService(r.Name).UsesWebSession ? "TeraBox (website session, unofficial)" : "TeraBox (official API)"
                 : ProviderRegistry.ForBackend(r.Type)?.DisplayName ?? r.Type)));
         var sessions = Host.Mounts.Sessions;
         var selected = SelectedDrive?.Definition.Id;
@@ -261,7 +270,7 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
     {
         var w = new Views.ConnectMegaWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
         if (w.ShowDialog() == true)
-            await MountConnectedRemoteAsync("MEGA", w.RemoteName, w.ReadOnlyMount);
+            await MountConnectedRemoteAsync(w.RemoteName == "mega" ? "MEGA" : $"MEGA ({w.RemoteName})", w.RemoteName, w.ReadOnlyMount);
     }
 
     [RelayCommand]
@@ -270,6 +279,22 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
         var w = new Views.ConnectPCloudWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
         if (w.ShowDialog() == true)
             await MountConnectedRemoteAsync("pCloud", w.RemoteName, w.ReadOnlyMount);
+    }
+
+    [RelayCommand]
+    private async Task ConnectMoreClouds()
+    {
+        var w = new Views.ConnectMoreCloudsWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
+        if (w.ShowDialog() == true)
+            await MountConnectedRemoteAsync(w.DisplayName, w.RemoteName, w.ReadOnlyMount);
+    }
+
+    [RelayCommand]
+    private async Task CombineStorages()
+    {
+        var w = new Views.CombineStoragesWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
+        if (w.ShowDialog() == true)
+            await MountConnectedRemoteAsync(w.DisplayName, w.RemoteName, w.ReadOnlyMount);
     }
 
     private async Task MountConnectedRemoteAsync(string displayName, string remoteName, bool readOnly)

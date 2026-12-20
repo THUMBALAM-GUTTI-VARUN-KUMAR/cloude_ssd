@@ -1,4 +1,4 @@
-# Generates Assets\cloudplayx.ico (16-256 px PNG frames) for the CLOUDPLAY X desktop app.
+# Generates Assets\cloudplayx.ico (16-256 px PNG frames) for the VaVi CLOUDPLAY desktop app.
 param([string]$Out = "$PSScriptRoot\..\src\CloudPlayX.Desktop\Assets\cloudplayx.ico")
 Add-Type -AssemblyName System.Drawing
 
@@ -7,21 +7,36 @@ function New-Frame([int]$s) {
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = 'AntiAlias'
     $g.TextRenderingHint = 'AntiAliasGridFit'
-    $r = [Math]::Max(2, [int]($s * 0.22))
+    $r = [Math]::Max(2, [int]($s * 0.24))
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
     $path.AddArc(0, 0, $r, $r, 180, 90); $path.AddArc($s - $r - 1, 0, $r, $r, 270, 90)
     $path.AddArc($s - $r - 1, $s - $r - 1, $r, $r, 0, 90); $path.AddArc(0, $s - $r - 1, $r, $r, 90, 90); $path.CloseFigure()
-    $g.FillPath([System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 18, 21, 27)), $path)
-    $g.DrawPath([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 59, 130, 246), [single][Math]::Max(1, $s / 32)), $path)
-    # cloud arc
-    $pen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 59, 130, 246), [single][Math]::Max(1.5, $s / 14))
-    $g.DrawArc($pen, [single]($s * 0.16), [single]($s * 0.20), [single]($s * 0.40), [single]($s * 0.40), 150, 200)
-    $g.DrawArc($pen, [single]($s * 0.40), [single]($s * 0.12), [single]($s * 0.44), [single]($s * 0.44), 190, 190)
-    # X
-    $xp = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 139, 92, 246), [single][Math]::Max(2, $s / 9))
-    $xp.StartCap = 'Round'; $xp.EndCap = 'Round'
-    $g.DrawLine($xp, [single]($s * 0.36), [single]($s * 0.52), [single]($s * 0.66), [single]($s * 0.82))
-    $g.DrawLine($xp, [single]($s * 0.66), [single]($s * 0.52), [single]($s * 0.36), [single]($s * 0.82))
+    $g.FillPath([System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 11, 20, 24)), $path)
+    $g.DrawPath([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 16, 185, 129), [single][Math]::Max(1, $s / 28)), $path)
+
+    # Cloud arc at top (Cyan #06B6D4)
+    $cpen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 6, 182, 212), [single][Math]::Max(1.5, $s / 13))
+    $cpen.StartCap = 'Round'; $cpen.EndCap = 'Round'
+    $g.DrawArc($cpen, [single]($s * 0.16), [single]($s * 0.18), [single]($s * 0.36), [single]($s * 0.34), 150, 195)
+    $g.DrawArc($cpen, [single]($s * 0.38), [single]($s * 0.11), [single]($s * 0.44), [single]($s * 0.40), 190, 185)
+
+    # Double-V ("VaVi") emblem in Emerald (#10B981) & Cyan (#34D399)
+    $vp1 = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 16, 185, 129), [single][Math]::Max(2, $s / 9))
+    $vp1.StartCap = 'Round'; $vp1.EndCap = 'Round'; $vp1.LineJoin = 'Round'
+    $g.DrawLines($vp1, [System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new($s * 0.22, $s * 0.46),
+        [System.Drawing.PointF]::new($s * 0.40, $s * 0.80),
+        [System.Drawing.PointF]::new($s * 0.56, $s * 0.48)
+    ))
+
+    $vp2 = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255, 6, 182, 212), [single][Math]::Max(2, $s / 9))
+    $vp2.StartCap = 'Round'; $vp2.EndCap = 'Round'; $vp2.LineJoin = 'Round'
+    $g.DrawLines($vp2, [System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new($s * 0.44, $s * 0.46),
+        [System.Drawing.PointF]::new($s * 0.60, $s * 0.80),
+        [System.Drawing.PointF]::new($s * 0.78, $s * 0.46)
+    ))
+
     $g.Dispose()
     $ms = New-Object System.IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)

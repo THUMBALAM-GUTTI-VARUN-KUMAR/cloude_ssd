@@ -21,7 +21,7 @@ public partial class App : Application
         _single = new Mutex(true, @"Local\CloudPlayX.Desktop.SingleInstance", out var created);
         if (!created)
         {
-            MessageBox.Show("CLOUDPLAY X is already running.", "CLOUDPLAY X", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("VaVi CLOUDPLAY is already running.", "VaVi CLOUDPLAY", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
@@ -38,7 +38,7 @@ public partial class App : Application
             var released = await AgentControlClient.ReleaseAsync(_host.Paths, TimeSpan.FromSeconds(30));
             if (!released || !await _host.TryAcquireInstanceLockAsync(TimeSpan.FromSeconds(10)))
             {
-                MessageBox.Show("Another CLOUDPLAY X process (for example the command-line tool) is using the data folder.", "CLOUDPLAY X");
+                MessageBox.Show("Another VaVi CLOUDPLAY process (for example the command-line tool) is using the data folder.", "VaVi CLOUDPLAY");
                 Shutdown();
                 return;
             }
@@ -46,7 +46,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             _host.LoggerFactory.CreateLogger("App").LogError(args.Exception, "Unhandled UI exception");
-            MessageBox.Show(Diagnostics.Redactor.Redact(args.Exception.Message), "CLOUDPLAY X error", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Diagnostics.Redactor.Redact(args.Exception.Message), "VaVi CLOUDPLAY error", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
         // This separate process survives an abrupt desktop crash and restores supervision.
@@ -90,7 +90,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show(window, "Startup problem: " + Diagnostics.Redactor.Redact(ex.Message), "CLOUDPLAY X", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(window, "Startup problem: " + Diagnostics.Redactor.Redact(ex.Message), "VaVi CLOUDPLAY", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         RepairStartupEntry();
         if (!_host.Settings.FirstRunCompleted)
@@ -149,15 +149,15 @@ public partial class App : Application
             var answer = MessageBox.Show(MainWindow!,
                 (running ? "A game is still running.\n\n" : "") +
                 (permanent.Count > 0 ? "Drives set to \"Keep Cloud SSD Permanent\" stay mounted.\n\n" : "") +
-                "Keep the other cloud drives mounted after closing CLOUDPLAY X?\n\nYes: they stay available until you sign out of Windows.\nNo: they are unmounted (pending uploads get up to 60 s to finish).",
-                "Close CLOUDPLAY X", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, keepOthers || running ? MessageBoxResult.Yes : MessageBoxResult.No);
+                "Keep the other cloud drives mounted after closing VaVi CLOUDPLAY?\n\nYes: they stay available until you sign out of Windows.\nNo: they are unmounted (pending uploads get up to 60 s to finish).",
+                "Close VaVi CLOUDPLAY", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, keepOthers || running ? MessageBoxResult.Yes : MessageBoxResult.No);
             if (answer == MessageBoxResult.Cancel) return;
             keepOthers = answer == MessageBoxResult.Yes;
         }
         _shuttingDown = true;
         _host.CompletionUiAvailable = false;
         MainWindow!.IsEnabled = false;
-        MainWindow.Title = "CLOUDPLAY X — closing…";
+        MainWindow.Title = "VaVi CLOUDPLAY — closing…";
         var startAgent = false;
         try
         {
@@ -173,7 +173,7 @@ public partial class App : Application
             _shuttingDown = false;
             _host.CompletionUiAvailable = true;
             MainWindow.IsEnabled = true;
-            MainWindow.Title = "CLOUDPLAY X";
+            MainWindow.Title = "VaVi CLOUDPLAY";
             MessageBox.Show(MainWindow, Diagnostics.Redactor.Redact(ex.Message), "Drive kept mounted", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -183,7 +183,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 MessageBox.Show("The drives stay mounted, but the background agent could not be started: " + Diagnostics.Redactor.Redact(ex.Message) +
-                                "\n\nThey will not be restarted automatically if they stop.", "CLOUDPLAY X", MessageBoxButton.OK, MessageBoxImage.Warning);
+                                "\n\nThey will not be restarted automatically if they stop.", "VaVi CLOUDPLAY", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
         _single?.ReleaseMutex();

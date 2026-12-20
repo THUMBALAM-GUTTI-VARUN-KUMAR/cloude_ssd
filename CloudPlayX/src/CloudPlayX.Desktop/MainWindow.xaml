@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:CloudPlayX.Desktop.ViewModels"
         xmlns:v="clr-namespace:CloudPlayX.Desktop.Views"
-        Title="CLOUDPLAY X" Height="860" Width="1380" MinWidth="1100" MinHeight="680"
+        Title="VaVi CLOUDPLAY" Height="860" Width="1380" MinWidth="1100" MinHeight="680"
         Background="{StaticResource Bg}" FontFamily="{StaticResource UiFont}" Foreground="{StaticResource Text}"
         WindowStartupLocation="CenterScreen" Icon="Assets/cloudplayx.ico">
     <Window.Resources>
@@ -30,12 +30,21 @@
         <Border Grid.RowSpan="2" Background="{StaticResource Surface}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="22,24,16,22" Orientation="Horizontal">
-                    <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1">
-                        <TextBlock Text="&#xE753;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border Width="38" Height="38" CornerRadius="10" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1.2">
+                        <Viewbox Width="24" Height="24" Stretch="Uniform">
+                            <Canvas Width="32" Height="32">
+                                <Path Stroke="{StaticResource Purple}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 6,13 A 5,5 0 0 1 13,8 A 6,6 0 0 1 25,11" />
+                                <Path Stroke="{StaticResource Accent}" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M 6,15 L 12.5,26 L 18,15.5" />
+                                <Path Stroke="{StaticResource Purple}" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M 14,15 L 19.5,26 L 26,15" />
+                            </Canvas>
+                        </Viewbox>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock FontSize="16" FontWeight="Bold">
-                            <Run Text="CLOUDPLAY" /><Run Text=" X" Foreground="{StaticResource Purple}" />
+                            <Run Text="VaVi " Foreground="{StaticResource Purple}" /><Run Text="CLOUDPLAY" />
                         </TextBlock>
                         <TextBlock Text="Cloud-to-SSD engine" FontSize="10.5" Foreground="{StaticResource Dim}" />
                     </StackPanel>

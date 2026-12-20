@@ -18,10 +18,27 @@ public partial class ConnectTeraBoxWindow : Window
     {
         _host = host;
         InitializeComponent();
+        AccountNameBox.Text = NextName();
         Refresh();
     }
 
     public TeraBoxUser? User { get; private set; }
+    public string RemoteName { get; private set; } = TeraBoxService.RemoteName;
+
+    private string NextName()
+    {
+        var name = TeraBoxService.RemoteName;
+        for (int i = 2; _host.Remotes.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++)
+            name = TeraBoxService.RemoteName + i;
+        return name;
+    }
+
+    private TeraBoxService TargetService()
+    {
+        var name = string.IsNullOrWhiteSpace(AccountNameBox.Text) ? TeraBoxService.RemoteName : AccountNameBox.Text.Trim();
+        RemoteName = TeraBoxService.BaseRemoteName(name);
+        return _host.GetTeraBoxService(RemoteName);
+    }
 
     private void Refresh()
     {
@@ -34,7 +51,8 @@ public partial class ConnectTeraBoxWindow : Window
     private void SignInWeb(object s, RoutedEventArgs e)
     {
         if (_busy) return;
-        var w = new TeraBoxWebSignInWindow(_host) { Owner = this };
+        var svc = TargetService();
+        var w = new TeraBoxWebSignInWindow(_host, svc) { Owner = this };
         if (w.ShowDialog() != true || w.User is null) return;
         User = w.User;
         DialogResult = true;
@@ -68,8 +86,9 @@ public partial class ConnectTeraBoxWindow : Window
         Status.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
         try
         {
+            var svc = TargetService();
             Status.Text = "Asking TeraBox for a sign-in code…";
-            var dev = await _host.TeraBox.StartLoginAsync(_cts.Token);
+            var dev = await svc.StartLoginAsync(_cts.Token);
             var img = new BitmapImage();
             img.BeginInit();
             img.StreamSource = new MemoryStream(dev.QrPng);
@@ -78,7 +97,7 @@ public partial class ConnectTeraBoxWindow : Window
             QrImage.Source = img;
             QrBox.Visibility = Visibility.Visible;
             Status.Text = $"Waiting for approval in the TeraBox app (code valid for {dev.ExpiresIn.TotalMinutes:0} minutes)…";
-            User = await _host.TeraBox.FinishLoginAsync(dev, _cts.Token);
+            User = await svc.FinishLoginAsync(dev, _cts.Token);
             _host.SaveSettings();
             DialogResult = true;
         }

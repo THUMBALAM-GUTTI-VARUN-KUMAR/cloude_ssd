@@ -16,25 +16,25 @@
 
 [Setup]
 AppId={{6A0C9C2E-6E7B-4E5E-9D2B-4C1F0A7E1D01}
-AppName=CLOUDPLAY X
+AppName=VaVi CLOUDPLAY
 AppVersion={#AppVersion}
-AppVerName=CLOUDPLAY X {#AppVersion} Preview
-AppPublisher=CLOUDPLAY X
+AppVerName=VaVi CLOUDPLAY {#AppVersion}
+AppPublisher=VaVi CLOUDPLAY
 VersionInfoVersion={#AppVersion}
-VersionInfoProductName=CLOUDPLAY X
-VersionInfoDescription=CLOUDPLAY X Preview Setup
+VersionInfoProductName=VaVi CLOUDPLAY
+VersionInfoDescription=VaVi CLOUDPLAY Setup
 DefaultDirName={localappdata}\Programs\CloudPlayX
-DefaultGroupName=CLOUDPLAY X
+DefaultGroupName=VaVi CLOUDPLAY
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-OutputBaseFilename=CloudPlayX-{#AppVersion}-setup
+OutputBaseFilename=VaVi-CloudPlay-{#AppVersion}-setup
 SetupIconFile=..\src\CloudPlayX.Desktop\Assets\cloudplayx.ico
 UninstallDisplayIcon={app}\CloudPlayX.exe
-UninstallDisplayName=CLOUDPLAY X
+UninstallDisplayName=VaVi CLOUDPLAY
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -53,11 +53,11 @@ Source: "{#WinFspMsi}"; DestName: "winfsp.msi"; Flags: dontcopy
 Source: "{#WebView2Bootstrapper}"; DestName: "webview2-setup.exe"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\CLOUDPLAY X"; Filename: "{app}\CloudPlayX.exe"; Comment: "Cloud-to-SSD game storage engine"
-Name: "{autodesktop}\CLOUDPLAY X"; Filename: "{app}\CloudPlayX.exe"; Tasks: desktopicon
+Name: "{autoprograms}\VaVi CLOUDPLAY"; Filename: "{app}\CloudPlayX.exe"; Comment: "Cloud-to-SSD game storage engine"
+Name: "{autodesktop}\VaVi CLOUDPLAY"; Filename: "{app}\CloudPlayX.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\CloudPlayX.exe"; Description: "Start CLOUDPLAY X"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\CloudPlayX.exe"; Description: "Start VaVi CLOUDPLAY"; Flags: nowait postinstall skipifsilent
 
 [Registry]
 ; "Keep Cloud SSD Permanent" adds this per-user sign-in entry from inside the app. Uninstall removes it (never creates it).

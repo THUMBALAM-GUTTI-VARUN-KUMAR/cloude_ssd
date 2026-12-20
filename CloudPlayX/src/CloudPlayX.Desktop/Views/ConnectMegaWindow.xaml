@@ -7,6 +7,9 @@
         <TextBlock Style="{StaticResource Caption}" Margin="0,0,0,16" TextWrapping="Wrap"
                    Text="Sign in with your MEGA account (20 GB free). Your password is obscured by rclone and stored in the DPAPI-encrypted config." />
 
+        <TextBlock Text="ACCOUNT NAME (auto-numbered for multiple accounts, e.g. mega, mega2)" Style="{StaticResource Label}" />
+        <TextBox x:Name="NameBox" Margin="0,0,0,12" />
+
         <TextBlock Text="MEGA EMAIL" Style="{StaticResource Label}" />
         <TextBox x:Name="EmailBox" Margin="0,0,0,12" />
 

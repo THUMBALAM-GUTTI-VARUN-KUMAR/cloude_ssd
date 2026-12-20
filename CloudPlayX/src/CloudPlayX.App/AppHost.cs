@@ -19,6 +19,7 @@ public sealed partial class AppHost : IAsyncDisposable
     private readonly ILogger _log;
     private readonly ConcurrentDictionary<string, string> _remoteTypes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (NamedPipeTelemetryServer Server, GameAwareController Controller)> _gameAware = new();
+    private readonly ConcurrentDictionary<string, TeraBoxService> _extraTeraBox = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _diskPressure;
     private Timer? _diskTimer;
     private Timer? _bridgeTimer;
@@ -41,6 +42,10 @@ public sealed partial class AppHost : IAsyncDisposable
         Drive = new GoogleDriveConnector(RcloneConfig, LoggerFactory.CreateLogger<GoogleDriveConnector>());
         Mega = new MegaConnector(RcloneConfig, LoggerFactory.CreateLogger<MegaConnector>());
         PCloud = new PCloudConnector(RcloneConfig, LoggerFactory.CreateLogger<PCloudConnector>());
+        OAuthCloud = new OAuthCloudConnector(RcloneConfig, LoggerFactory.CreateLogger<OAuthCloudConnector>());
+        Koofr = new KoofrConnector(RcloneConfig, LoggerFactory.CreateLogger<KoofrConnector>());
+        WebDav = new WebDavConnector(RcloneConfig, LoggerFactory.CreateLogger<WebDavConnector>());
+        StorageMerge = new StorageMergeConnector(RcloneConfig, LoggerFactory.CreateLogger<StorageMergeConnector>());
         TeraBox = new TeraBoxService(paths, Settings, RcloneConfig, () => Rclone, CpxPath, LoggerFactory.CreateLogger<TeraBoxService>());
         Mounts = new RcloneMountService(paths, RcloneConfig, LoggerFactory.CreateLogger<RcloneMountService>());
         Profiles = new ProfileStore(paths.DatabaseFile);
@@ -87,6 +92,10 @@ public sealed partial class AppHost : IAsyncDisposable
     public GoogleDriveConnector Drive { get; }
     public MegaConnector Mega { get; }
     public PCloudConnector PCloud { get; }
+    public OAuthCloudConnector OAuthCloud { get; }
+    public KoofrConnector Koofr { get; }
+    public WebDavConnector WebDav { get; }
+    public StorageMergeConnector StorageMerge { get; }
     public TeraBoxService TeraBox { get; }
     public RcloneMountService Mounts { get; }
     public ProfileStore Profiles { get; }
@@ -239,6 +248,21 @@ public sealed partial class AppHost : IAsyncDisposable
 
     public bool IsTeraBoxMount(MountDefinition d) => TeraBoxService.IsTeraBoxMount(d);
 
+    public TeraBoxService GetTeraBoxService(string remoteName)
+    {
+        var baseName = TeraBoxService.BaseRemoteName(remoteName);
+        if (baseName.Equals(TeraBoxService.RemoteName, StringComparison.OrdinalIgnoreCase))
+            return TeraBox;
+        return _extraTeraBox.GetOrAdd(baseName, name =>
+        {
+            var subPaths = new AppPaths(Path.Combine(Paths.DataRoot, "terabox-accounts", name));
+            var subStore = new JsonSettingsStore(subPaths.SettingsFile);
+            var subSettings = subStore.Load();
+            return new TeraBoxService(subPaths, subSettings, RcloneConfig, () => Rclone, CpxPath,
+                LoggerFactory.CreateLogger<TeraBoxService>(), name, () => subStore.Save(subSettings));
+        });
+    }
+
     public string? RemoteTypeOf(string remoteName) =>
         remoteName.StartsWith(':') ? remoteName.TrimStart(':') : _remoteTypes.GetValueOrDefault(remoteName);
 
@@ -275,7 +299,7 @@ public sealed partial class AppHost : IAsyncDisposable
     public async Task<MountSession> MountAsync(MountDefinition def, CancellationToken ct = default)
     {
         if (Rclone is null) throw new InvalidOperationException("rclone was not found. See Diagnostics.");
-        if (TeraBoxService.IsTeraBoxMount(def)) await TeraBox.EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
         var budget = BudgetFor(def.Id);
         foreach (var w in budget.Warnings) _log.LogWarning("{Warning}", w);
         var cacheDir = Paths.MountCacheDir(Settings, def.Id);
@@ -306,9 +330,12 @@ public sealed partial class AppHost : IAsyncDisposable
     {
         await Mounts.UnmountAsync(mountId, TimeSpan.FromSeconds(60));
         CacheIndex.Unregister(mountId);
-        if (Settings.Mounts.FirstOrDefault(m => m.Id == mountId) is { } def && TeraBoxService.IsTeraBoxMount(def)
-            && !Settings.Mounts.Any(m => TeraBoxService.IsTeraBoxMount(m) && Mounts.Get(m.Id) != null))
-            await TeraBox.StopBridgeAsync();
+        if (Settings.Mounts.FirstOrDefault(m => m.Id == mountId) is { } def && TeraBoxService.IsTeraBoxMount(def))
+        {
+            var baseName = TeraBoxService.BaseRemoteName(def.RemoteName);
+            if (!Settings.Mounts.Any(m => TeraBoxService.IsTeraBoxMount(m) && TeraBoxService.BaseRemoteName(m.RemoteName).Equals(baseName, StringComparison.OrdinalIgnoreCase) && Mounts.Get(m.Id) != null))
+                await GetTeraBoxService(def.RemoteName).StopBridgeAsync();
+        }
         StateChanged?.Invoke();
     }
 
@@ -445,7 +472,7 @@ public sealed partial class AppHost : IAsyncDisposable
     public async Task<ImportPlan> PlanImportAsync(string sourceRoot, MountDefinition def, string remoteFolder, CancellationToken ct = default)
     {
         remoteFolder = GameImporter.NormalizeFolder(def, remoteFolder, (Mounts.Get(def.Id)?.DriveLetter)?.ToString());
-        if (TeraBoxService.IsTeraBoxMount(def)) await TeraBox.EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
         var tera = TeraBoxService.IsTeraBoxMount(def);
         // A chunked TeraBox drive stores large files as parts below the plan limit, so only the native remote has a per-file cap.
         long? max = tera && !TeraBoxService.IsChunked(def) && Settings.TeraBox.Plan is null or "Free" ? TeraBoxFreeMaxFileSize : null;
@@ -462,7 +489,7 @@ public sealed partial class AppHost : IAsyncDisposable
         try
         {
         if (Rclone is null) throw new InvalidOperationException("rclone was not found.");
-        if (TeraBoxService.IsTeraBoxMount(def)) await TeraBox.EnsureBridgeAsync(ct);
+        if (TeraBoxService.IsTeraBoxMount(def)) await GetTeraBoxService(def.RemoteName).EnsureBridgeAsync(ct);
         var result = await new GameImporter(RcloneConfig).ImportAsync(Rclone, def, plan, RemoteTypeOf(def.RemoteName) == "drive", fullVerify, progress, ct);
         _log.LogInformation("Import {Game} to {Dest}: verified={Verified} - {Message}", plan.GameName, result.Destination, result.Verified, result.Message);
         if (!result.Verified) return (result, null);
@@ -703,6 +730,7 @@ public sealed partial class AppHost : IAsyncDisposable
         {
             await Mounts.UnmountAllAsync(TimeSpan.FromSeconds(60));
             await TeraBox.StopBridgeAsync();
+            foreach (var extra in _extraTeraBox.Values) await extra.StopBridgeAsync();
             _log.LogInformation("Exiting; all drives unmounted");
         }
     }

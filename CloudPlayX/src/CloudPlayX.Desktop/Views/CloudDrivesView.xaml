@@ -28,6 +28,18 @@
                         <TextBlock Text="Connect pCloud" />
                     </StackPanel>
                 </Button>
+                <Button Command="{Binding ConnectMoreCloudsCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="More Free Clouds…" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{Binding CombineStoragesCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8AB;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="Merge Storages…" />
+                    </StackPanel>
+                </Button>
                 <Button Content="Add virtual drive" Command="{Binding AddDriveCommand}" CommandParameter="{x:Null}" />
             </WrapPanel>
             <TextBlock Text="{Binding TeraBoxStatus}" Style="{StaticResource Caption}" Margin="0,-6,0,12" TextWrapping="Wrap" />

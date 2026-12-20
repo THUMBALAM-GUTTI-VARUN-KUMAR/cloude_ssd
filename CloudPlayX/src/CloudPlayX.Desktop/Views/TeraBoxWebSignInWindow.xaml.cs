@@ -17,14 +17,18 @@ namespace CloudPlayX.Desktop.Views;
 public partial class TeraBoxWebSignInWindow : Window
 {
     private const string StartUrl = "https://www.terabox.com/";
+    private const string MirrorUrl = "https://www.1024terabox.com/";
 
     private readonly AppHost _host;
+    private readonly TeraBoxService _service;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private bool _connecting;
+    private bool _triedMirror;
 
-    public TeraBoxWebSignInWindow(AppHost host)
+    public TeraBoxWebSignInWindow(AppHost host, TeraBoxService? service = null)
     {
         _host = host;
+        _service = service ?? host.TeraBox;
         InitializeComponent();
         _poll.Tick += async (_, _) => await TryConnectAsync(automatic: true);
         Closed += (_, _) => _poll.Stop();
@@ -48,6 +52,15 @@ public partial class TeraBoxWebSignInWindow : Window
             Web.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
             Web.Visibility = Visibility.Visible;
             Placeholder.Visibility = Visibility.Collapsed;
+            Web.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                if (!args.IsSuccess && !_triedMirror && Web.CoreWebView2.Source.Contains("terabox.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    _triedMirror = true;
+                    Status.Text = "terabox.com did not respond — switching to 1024terabox.com…";
+                    Web.CoreWebView2.Navigate(MirrorUrl);
+                }
+            };
             Web.CoreWebView2.Navigate(StartUrl);
             _poll.Start();
         }
@@ -56,6 +69,15 @@ public partial class TeraBoxWebSignInWindow : Window
             ShowError("Microsoft Edge WebView2 Runtime is not installed. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ and try again.");
         }
         catch (Exception ex) { ShowError("Could not open the sign-in window: " + Redactor.Redact(ex.Message)); }
+    }
+
+    private void UseMirror(object sender, RoutedEventArgs e)
+    {
+        if (Web.CoreWebView2 is null) return;
+        _triedMirror = true;
+        Status.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
+        Status.Text = "Loading 1024terabox.com…";
+        Web.CoreWebView2.Navigate(MirrorUrl);
     }
 
     private async void ConnectNow(object sender, RoutedEventArgs e) => await TryConnectAsync(automatic: false);
@@ -92,7 +114,7 @@ public partial class TeraBoxWebSignInWindow : Window
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { }
             var cookieHeader = string.Join("; ", cookies.Where(c => !string.IsNullOrEmpty(c.Name)).Select(c => c.Name + "=" + c.Value));
             var session = new TeraBoxWebSession(origin, cookieHeader, Web.CoreWebView2.Settings.UserAgent, jsToken, DateTimeOffset.UtcNow);
-            User = await _host.TeraBox.ConnectWebSessionAsync(session, CancellationToken.None);
+            User = await _service.ConnectWebSessionAsync(session, CancellationToken.None);
             _host.SaveSettings();
             try { await Web.CoreWebView2.Profile.ClearBrowsingDataAsync(); } catch (Exception) { /* best effort; the profile folder is private to this user */ }
             DialogResult = true;
