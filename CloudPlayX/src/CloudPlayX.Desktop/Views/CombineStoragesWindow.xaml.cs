@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using CloudPlayX.App;
+using CloudPlayX.Core;
 using CloudPlayX.Diagnostics;
 using CloudPlayX.Mount;
 using CloudPlayX.Providers;
@@ -13,31 +14,29 @@ public partial class CombineStoragesWindow : Window
     {
         public required string Name { get; init; }
         public required string Label { get; init; }
-        public bool IsSelected { get; set; } = true;
+        public bool IsSelected { get; set; }
     }
 
     private readonly AppHost _host;
-    private readonly List<SelectableRemote> _items;
+    private readonly MountDefinition? _editingMount;
+    private List<SelectableRemote> _items = [];
+    private string? _editingCurrentType;
     private bool _busy;
 
-    public CombineStoragesWindow(AppHost host)
+    public CombineStoragesWindow(AppHost host, MountDefinition? editingMount = null)
     {
         _host = host;
+        _editingMount = editingMount;
         InitializeComponent();
-        _items = host.Remotes
-            .Where(r => !r.Name.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase) && r.Type is not ("union" or "combine"))
-            .Select(r => new SelectableRemote
-            {
-                Name = r.Name,
-                Label = $"{r.Name} ({ProviderRegistry.ForBackend(r.Type)?.DisplayName ?? r.Type})"
-            })
-            .ToList();
-        RemotesList.ItemsSource = _items;
-        if (_items.Count < 2)
+        if (_editingMount != null)
         {
-            EmptyHint.Visibility = Visibility.Visible;
-            CreateButton.IsEnabled = false;
+            Title = "Edit Combined Drive";
+            HeaderTitle.Text = "Edit Combined Drive";
+            NameBox.Text = _editingMount.DisplayName;
+            ReadOnlyBox.IsChecked = _editingMount.ReadOnly;
+            CreateButton.Content = "Save & Remount";
         }
+        Loaded += OnLoaded;
     }
 
     public string RemoteName { get; private set; } = "";
@@ -45,6 +44,51 @@ public partial class CombineStoragesWindow : Window
     public bool ReadOnlyMount { get; private set; }
     public bool HideIndividualDrives { get; private set; }
     public IReadOnlyList<string> SelectedRemotes { get; private set; } = [];
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        var configs = _host.Rclone is null ? [] : await _host.StorageMerge.GetMergeConfigsAsync(_host.Rclone);
+        var editingRemote = _editingMount?.RemoteName;
+        var current = editingRemote != null
+            ? configs.FirstOrDefault(c => c.RemoteName.Equals(editingRemote, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        if (current != null)
+        {
+            _editingCurrentType = current.Mode == MergeMode.Combine ? "combine" : "union";
+            ModeBox.SelectedIndex = current.Mode == MergeMode.Combine ? 1 : 0;
+        }
+
+        var usedByOthers = new HashSet<string>(
+            configs
+                .Where(c => editingRemote == null || !c.RemoteName.Equals(editingRemote, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(c => c.SourceRemotes),
+            StringComparer.OrdinalIgnoreCase);
+
+        var currentSet = new HashSet<string>(current?.SourceRemotes ?? [], StringComparer.OrdinalIgnoreCase);
+
+        _items = _host.Remotes
+            .Where(r => !r.Name.EndsWith("-chunked", StringComparison.OrdinalIgnoreCase)
+                        && r.Type is not ("union" or "combine")
+                        && !usedByOthers.Contains(r.Name))
+            .Select(r => new SelectableRemote
+            {
+                Name = r.Name,
+                Label = $"{r.Name} ({ProviderRegistry.ForBackend(r.Type)?.DisplayName ?? r.Type})",
+                IsSelected = current != null ? currentSet.Contains(r.Name) : true
+            })
+            .ToList();
+
+        RemotesList.ItemsSource = _items;
+        if (_items.Count < 2)
+        {
+            EmptyHint.Text = usedByOthers.Count > 0
+                ? "All available accounts are already used in a combined drive. Use 'Edit Merge' on your combined drive, or connect more accounts first."
+                : "Connect at least 2 cloud accounts first (e.g. Google Drive, MEGA, pCloud, TeraBox) before merging.";
+            EmptyHint.Visibility = Visibility.Visible;
+            CreateButton.IsEnabled = false;
+        }
+    }
 
     private string NextName(string prefix)
     {
@@ -63,17 +107,22 @@ public partial class CombineStoragesWindow : Window
 
         var modeTag = (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "union";
         var mode = modeTag == "combine" ? MergeMode.Combine : MergeMode.Union;
-        var remote = NextName(modeTag);
+        var remote = _editingMount?.RemoteName ?? NextName(modeTag);
         var display = string.IsNullOrWhiteSpace(NameBox.Text) ? "Combined Cloud" : NameBox.Text.Trim();
 
         _busy = true;
         CreateButton.IsEnabled = false;
         Progress.Visibility = Visibility.Visible;
         Status.Foreground = (System.Windows.Media.Brush)FindResource("Accent");
-        Status.Text = "Creating combined drive configuration…";
+        Status.Text = _editingMount != null ? "Updating combined drive configuration…" : "Creating combined drive configuration…";
         try
         {
-            await _host.StorageMerge.CreateAsync(_host.Rclone, new StorageMergeConnector.Request(remote, mode, selected), CancellationToken.None);
+            var req = new StorageMergeConnector.Request(remote, mode, selected);
+            if (_editingMount != null)
+                await _host.StorageMerge.UpdateAsync(_host.Rclone, req, _editingCurrentType ?? modeTag, CancellationToken.None);
+            else
+                await _host.StorageMerge.CreateAsync(_host.Rclone, req, CancellationToken.None);
+
             if (_host.Settings.EncryptRcloneConfig)
                 await _host.RcloneConfig.EnsureEncryptedAsync(_host.Rclone, _host.CpxPath, CancellationToken.None);
 

@@ -65,6 +65,8 @@
                                         Visibility="{Binding IsActive, Converter={StaticResource Vis}}" />
                                 <Button Content="Mount" Style="{StaticResource Primary}" Command="{Binding DataContext.MountCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
                                         Visibility="{Binding CanMount, Converter={StaticResource Vis}}" />
+                                <Button Content="Edit Merge" Command="{Binding DataContext.EditMergeCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                        Visibility="{Binding IsCombined, Converter={StaticResource Vis}}" />
                                 <Button Content="Remove" Style="{StaticResource DangerButton}" Command="{Binding DataContext.RemoveDriveCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" />
                             </StackPanel>
                             <StackPanel VerticalAlignment="Center">

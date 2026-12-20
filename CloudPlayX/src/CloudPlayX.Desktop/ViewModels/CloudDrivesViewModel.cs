@@ -24,6 +24,7 @@ public sealed partial class DriveItem : ObservableObject
     [ObservableProperty] private bool _canRepair;
     [ObservableProperty] private bool _hasPausedWrites;
     [ObservableProperty] private bool _isPermanent;
+    [ObservableProperty] private bool _isCombined;
     public string Name => Definition.DisplayName;
     public string Remote => Definition.RemoteSpec;
 }
@@ -137,6 +138,7 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
                 CanRepair = TeraBoxService.IsTeraBoxMount(d) && state is MountState.Mounted or MountState.Degraded or MountState.Starting,
                 HasPausedWrites = s?.PausedSteamWrites > 0,
                 IsPermanent = d.Permanent,
+                IsCombined = Host.Remotes.Any(r => r.Name.Equals(d.RemoteName, StringComparison.OrdinalIgnoreCase) && r.Type is ("union" or "combine")),
                 Detail = (pending ?? s?.Message ?? "") + (s?.Warnings.Count > 0 ? " · " + string.Join(" ", s.Warnings) : "") + (d.ReadOnly ? " · read-only" : "")
             };
         }));
@@ -294,24 +296,54 @@ public sealed partial class CloudDrivesViewModel : PageViewModel
     {
         var w = new Views.CombineStoragesWindow(Host) { Owner = System.Windows.Application.Current.MainWindow };
         if (w.ShowDialog() != true) return;
-        if (w.HideIndividualDrives)
-        {
-            var selected = new HashSet<string>(w.SelectedRemotes, StringComparer.OrdinalIgnoreCase);
-            var toHide = Host.Settings.Mounts
-                .Where(m => selected.Contains(TeraBoxService.BaseRemoteName(m.RemoteName)))
-                .ToList();
-            foreach (var m in toHide)
-            {
-                m.AutoMount = false;
-                if (Host.Mounts.Get(m.Id) != null)
-                {
-                    Say($"Unmounting {m.DisplayName} so only the combined drive is shown…", "accent");
-                    try { await Host.UnmountAsync(m.Id); } catch (Exception) { }
-                }
-            }
-            Host.SaveSettings();
-        }
+        await HideMergedIndividualDrivesAsync(w);
         await MountConnectedRemoteAsync(w.DisplayName, w.RemoteName, w.ReadOnlyMount);
+    }
+
+    [RelayCommand]
+    private async Task EditMerge(DriveItem item)
+    {
+        var w = new Views.CombineStoragesWindow(Host, item.Definition) { Owner = System.Windows.Application.Current.MainWindow };
+        if (w.ShowDialog() != true) return;
+        await HideMergedIndividualDrivesAsync(w);
+        var wasActive = Host.Mounts.Get(item.Definition.Id) != null;
+        if (wasActive)
+        {
+            Say($"Remounting {w.DisplayName} with updated accounts…", "accent");
+            try { await Host.UnmountAsync(item.Definition.Id); } catch (Exception) { }
+        }
+        item.Definition.DisplayName = w.DisplayName;
+        item.Definition.ReadOnly = w.ReadOnlyMount;
+        Host.SaveSettings();
+        await Host.RefreshRemotesAsync();
+        OnStateChanged();
+        await RunAsync(async () =>
+        {
+            var s = await Host.MountAsync(item.Definition);
+            item.Definition.DriveLetter = s.DriveLetter.ToString();
+            Host.SaveSettings();
+            Say($"{w.DisplayName} updated and mounted at {s.DriveLetter}:.", "ok");
+        });
+        OnStateChanged();
+    }
+
+    private async Task HideMergedIndividualDrivesAsync(Views.CombineStoragesWindow w)
+    {
+        if (!w.HideIndividualDrives) return;
+        var selected = new HashSet<string>(w.SelectedRemotes, StringComparer.OrdinalIgnoreCase);
+        var toHide = Host.Settings.Mounts
+            .Where(m => selected.Contains(TeraBoxService.BaseRemoteName(m.RemoteName)))
+            .ToList();
+        foreach (var m in toHide)
+        {
+            m.AutoMount = false;
+            if (Host.Mounts.Get(m.Id) != null)
+            {
+                Say($"Unmounting {m.DisplayName} so only the combined drive is shown…", "accent");
+                try { await Host.UnmountAsync(m.Id); } catch (Exception) { }
+            }
+        }
+        Host.SaveSettings();
     }
 
     private async Task MountConnectedRemoteAsync(string displayName, string remoteName, bool readOnly)

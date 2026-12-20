@@ -313,8 +313,50 @@ public enum MergeMode { Union, Combine }
 public sealed class StorageMergeConnector(RcloneConfigService config, ILogger<StorageMergeConnector> log)
 {
     public sealed record Request(string RemoteName, MergeMode Mode, IReadOnlyList<string> SourceRemotes);
+    public sealed record MergeConfig(string RemoteName, MergeMode Mode, IReadOnlyList<string> SourceRemotes);
 
-    public async Task CreateAsync(RcloneInfo rclone, Request req, CancellationToken ct)
+    public async Task<IReadOnlyList<MergeConfig>> GetMergeConfigsAsync(RcloneInfo rclone, CancellationToken ct = default)
+    {
+        if (!File.Exists(config.ConfigPath)) return [];
+        var res = await config.CreateRunner(rclone).RunAsync(["config", "dump"], TimeSpan.FromSeconds(15), ct);
+        if (!res.Success) return [];
+        var root = System.Text.Json.Nodes.JsonNode.Parse(res.StdOut) as System.Text.Json.Nodes.JsonObject;
+        if (root is null) return [];
+
+        var list = new List<MergeConfig>();
+        foreach (var kv in root)
+        {
+            if (kv.Value is not System.Text.Json.Nodes.JsonObject obj) continue;
+            var type = obj["type"]?.GetValue<string>();
+            if (type is not ("union" or "combine")) continue;
+            var raw = obj["upstreams"]?.GetValue<string>() ?? "";
+            var sources = ParseUpstreams(raw);
+            list.Add(new MergeConfig(kv.Key, type == "combine" ? MergeMode.Combine : MergeMode.Union, sources));
+        }
+        return list;
+    }
+
+    private static List<string> ParseUpstreams(string raw)
+    {
+        var result = new List<string>();
+        foreach (var token in raw.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            // "mega:" or "mega=mega:" -> "mega"
+            var part = token.Contains('=') ? token[(token.IndexOf('=') + 1)..] : token;
+            var colon = part.IndexOf(':');
+            var name = colon > 0 ? part[..colon] : part.TrimEnd(':');
+            if (!string.IsNullOrWhiteSpace(name)) result.Add(name);
+        }
+        return result;
+    }
+
+    public Task CreateAsync(RcloneInfo rclone, Request req, CancellationToken ct) =>
+        SaveAsync(rclone, req, isUpdate: false, currentType: null, ct);
+
+    public Task UpdateAsync(RcloneInfo rclone, Request req, string currentType, CancellationToken ct) =>
+        SaveAsync(rclone, req, isUpdate: true, currentType: currentType, ct);
+
+    private async Task SaveAsync(RcloneInfo rclone, Request req, bool isUpdate, string? currentType, CancellationToken ct)
     {
         RcloneRcHelper.ValidateRemoteName(req.RemoteName);
         if (req.SourceRemotes.Count < 2)
@@ -335,19 +377,37 @@ public sealed class StorageMergeConnector(RcloneConfigService config, ILogger<St
                 parameters["search_policy"] = "ff";
             }
 
-            var node = await rc.CallAsync("config/create", new
+            if (isUpdate && string.Equals(type, currentType, StringComparison.OrdinalIgnoreCase))
             {
-                name = req.RemoteName,
-                type,
-                parameters,
-                opt = new { nonInteractive = true, obscure = false }
-            }, ct);
+                var node = await rc.CallAsync("config/update", new
+                {
+                    name = req.RemoteName,
+                    parameters,
+                    opt = new { nonInteractive = true, obscure = false }
+                }, ct);
+                var err = node["Error"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(err))
+                    throw new InvalidOperationException("Merge update failed: " + Redactor.Redact(err));
+            }
+            else
+            {
+                if (isUpdate)
+                {
+                    try { await rc.CallAsync("config/delete", new { name = req.RemoteName }, ct); } catch (Exception) { }
+                }
+                var node = await rc.CallAsync("config/create", new
+                {
+                    name = req.RemoteName,
+                    type,
+                    parameters,
+                    opt = new { nonInteractive = true, obscure = false }
+                }, ct);
+                var err = node["Error"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(err))
+                    throw new InvalidOperationException("Merge setup failed: " + Redactor.Redact(err));
+            }
 
-            var err = node["Error"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(err))
-                throw new InvalidOperationException("Merge setup failed: " + Redactor.Redact(err));
-
-            log.LogInformation("Created {Type} remote {Name} over [{Sources}]", type, req.RemoteName, string.Join(", ", req.SourceRemotes));
+            log.LogInformation("{Action} {Type} remote {Name} over [{Sources}]", isUpdate ? "Updated" : "Created", type, req.RemoteName, string.Join(", ", req.SourceRemotes));
         }, ct);
     }
 }
